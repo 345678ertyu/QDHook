@@ -35,7 +35,7 @@ jobs:
         uses: timheuer/base64-to-file@v1.2
         if: ${{ ( github.event_name != 'pull_request' && github.ref == 'refs/heads/master' ) || github.ref_type == 'tag' }}
         with:
-          fileName: 'key.jks'
+          fileName: 'shiqi.keystore'
           encodedString: ${{ secrets.SIGNING_KEY }}
 
       - name: Write key
