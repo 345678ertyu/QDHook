@@ -24,9 +24,12 @@ plugins {
     alias(libs.plugins.dokka)
 }
 
-val keystorePropertiesFile = rootProject.file("keystore.properties")
+// 核心修复1：增加文件存在性判断，避免文件缺失时报错
 val keystoreProperties = Properties()
-keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
 
 val repo = jgit.repo()
 val commitCount = (repo?.commitCount("refs/remotes/origin/master") ?: 1) + 23
@@ -46,13 +49,16 @@ android {
     )
 
     signingConfigs {
+        // 核心修复2：签名配置增加容错，文件不存在时不初始化
         create("xihantest") {
-            keyAlias = keystoreProperties["keyAlias"] as String
-            keyPassword = keystoreProperties["keyPassword"] as String
-            storeFile = file(keystoreProperties["storeFile"] as String)
-            storePassword = keystoreProperties["storePassword"] as String
-            enableV3Signing = true
-            enableV4Signing = true
+            if (keystorePropertiesFile.exists()) {
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+                storeFile = file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+                enableV3Signing = true
+                enableV4Signing = true
+            }
         }
     }
 
@@ -68,7 +74,12 @@ android {
 
         buildConfigField("long", "BUILD_TIMESTAMP", "${System.currentTimeMillis()}L")
 
-        signingConfig = signingConfigs.getByName("xihantest")
+        // 核心修复3：默认配置签名容错，有则用xihantest，无则用debug
+        signingConfig = if (keystorePropertiesFile.exists()) {
+            signingConfigs.getByName("xihantest")
+        } else {
+            signingConfigs.getByName("debug")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -83,7 +94,6 @@ android {
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             )
-
         }
     }
 
@@ -117,7 +127,6 @@ android {
 }
 
 dependencies {
-
     implementation(fileTree("dir" to file("libs"), "include" to listOf("*.jar")))
 
     implementation(libs.core.ktx)
@@ -178,7 +187,6 @@ tasks.withType<DokkaTask>().configureEach {
             remoteLineSuffix.set("#L")
         }
     }
-
 }
 
 tasks.register("stopQiDian") {
@@ -233,11 +241,16 @@ val synthesizeDistReleaseApksCI by tasks.registering {
         val outputName = "QDReadHook-v${versionName}-${versionCode}-${variant}.apk"
         outputs.file(File(outputDir, outputName))
     }
-    val signConfig = android.signingConfigs.findByName("xihantest")
+    // 核心修复4：签名任务容错，无xihantest配置时跳过签名
+    val signConfig = if (keystorePropertiesFile.exists()) {
+        android.signingConfigs.findByName("xihantest")
+    } else {
+        null
+    }
     val minSdk = android.defaultConfig.minSdk!!
     doLast {
         if (signConfig == null) {
-            logger.error("Task :app:synthesizeDistReleaseApksCI: No release signing config found, skip signing")
+            logger.warn("Task :app:synthesizeDistReleaseApksCI: No release signing config found, skip signing")
         }
         val requiredAbiList = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
         outputDir.mkdir()
